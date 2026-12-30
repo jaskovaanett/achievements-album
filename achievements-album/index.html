@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Achievements album</title>
+<meta name="claude:search" content="A shared canvas for everything you are proud of from 2026. People write down achievements, add polaroid photos, dates and comments, and place them freely on one page, alone or with friends who join by invitation code. A blurred green field welcomes you; inside is a white, minimal page with one huge serif title, polaroids lying across it and small notes in curated colour sets. Also: scrapbook, memory board, year in review.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="One page for everything you are proud of from 2026. Write alone or together.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f8eda6'/%3E%3Ctext x='16' y='24' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='28'%3Ea%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<main id="welcome" class="screen">
+  <div class="hero">
+  <h1 aria-label="Achievements album">achievements<em>album</em></h1>
+  <figure class="f1" aria-hidden="true"><img src="img/sea.jpg" alt=""><figcaption>swam in october</figcaption></figure>
+  <figure class="f2" aria-hidden="true"><img src="img/sky.jpg" alt=""><figcaption>flew alone</figcaption></figure>
+  <figure class="f3" aria-hidden="true"><img src="img/hills.jpg" alt=""><figcaption>reached the top</figcaption></figure>
+  <figure class="f4" aria-hidden="true"><img src="img/light.jpg" alt=""><figcaption>first flat of my own</figcaption></figure>
+  <div class="intro">
+    <form id="startForm" autocomplete="off">
+      <p class="lead">Everything you are proud of in 2026, on one page.</p>
+      <label for="nameInput">Your name</label>
+      <input id="nameInput" name="nickname" maxlength="30" required>
+      <div id="codeField" hidden>
+        <label for="codeInput">Invitation code</label>
+        <input id="codeInput" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false">
+      </div>
+      <p class="error" id="startError" role="alert"></p>
+      <div class="row">
+        <button class="primary" id="startBtn">Create my album</button>
+        <button type="button" class="link" id="modeBtn">I have an invitation code</button>
+      </div>
+      <div id="recent"></div>
+    </form>
+    <section id="codePanel" hidden>
+      <p class="lead" id="codeHello"></p>
+      <output id="codeBig"></output>
+      <p>Share this code with anyone you want to write with. Whoever has it can see and edit the whole album.</p>
+      <div class="row">
+        <button class="primary" id="openBtn">Open the album</button>
+        <button class="link" id="copyBtn">Copy code</button>
+      </div>
+    </section>
+    <p class="localNote" id="localNote" hidden>Trial version: albums are saved only in this browser.</p>
+  </div>
+  </div>
+</main>
+
+<main id="album" class="screen" hidden>
+  <header>
+    <button class="logo" id="homeBtn" title="Back to the welcome page">achievements album</button>
+    <div id="people"></div>
+    <button class="nav" id="inviteBtn">Invite</button>
+    <button class="nav" id="doneBtn">Finish</button>
+  </header>
+  <div id="board" role="application" aria-label="Album canvas. Tab to an achievement, move it with the arrow keys, resize it with plus and minus, press Enter to edit it.">
+    <div id="sheet"><canvas id="paper" aria-hidden="true"></canvas><div id="items"></div></div>
+    <div id="grips" hidden aria-hidden="true"></div>
+    <div id="empty">
+      <h2>What are you proud of?</h2>
+      <div id="emptyCards"></div>
+    </div>
+  </div>
+  <div id="views">
+    <button id="calBtn" aria-pressed="false">Calendar</button>
+    <button id="pageBtn" aria-pressed="false">Title &amp; page</button>
+    <button id="topBtn">Top 3</button>
+    <button id="zoomOut" aria-label="Zoom out">−</button>
+    <button id="fitBtn">Fit</button>
+    <button id="zoomIn" aria-label="Zoom in">+</button>
+  </div>
+  <div id="bar"></div>
+  <aside id="panel" aria-label="Look" hidden></aside>
+</main>
+
+<main id="result" class="screen" hidden>
+  <div class="resultHead" id="resultHead">
+    <h1>your 2026</h1>
+    <p id="resultText"></p>
+    <div class="row">
+      <div id="resultWho" class="tabs" role="group" aria-label="What to export" hidden><button type="button" data-who="all">Everyone</button><button type="button" data-who="mine">Only mine</button></div>
+      <label id="friendsRow" hidden><input type="checkbox" id="friendsBox">Keep hearts and messages from friends</label>
+    </div>
+    <div class="row">
+      <button class="primary" id="pdfBtn">Download PDF</button>
+      <button class="soft" id="pngBtn">Download image</button>
+      <button class="link" id="backBtn">Keep editing</button>
+    </div>
+    <p class="error" id="resultError" role="status"></p>
+  </div>
+  <div id="resultView"><div id="resultLive" hidden></div><img id="resultImg" alt="The finished album. Click to make it larger or smaller."></div>
+  <div id="resultTop"></div>
+</main>
+
+<dialog id="composer" aria-labelledby="compTitle">
+  <form id="compForm" autocomplete="off">
+    <div id="stage"><div id="preview"></div></div>
+    <div id="pane">
+      <nav id="steps" aria-label="Steps"><button type="button">Words</button><button type="button">Details</button><button type="button">Colours</button></nav>
+      <section id="step1">
+        <h2 id="compTitle">What are you proud of?</h2>
+        <label for="titleInput" id="askLabel">Write it in a sentence</label>
+        <textarea id="titleInput" maxlength="80" rows="2"></textarea>
+        <p class="count" id="titleCount"></p>
+        <div class="ideasHead"><h3>Need inspiration?</h3>
+          <button type="button" class="link" id="shuffleBtn">Other questions</button></div>
+        <div id="ideas"></div>
+        <h3 id="monthsHead">Or go month by month</h3>
+        <div id="months" role="group" aria-labelledby="monthsHead"></div>
+      </section>
+      <section id="step2" hidden>
+        <h2>Add the details</h2>
+        <p class="hint">All of this is optional.</p>
+        <div class="photoRow">
+          <label class="soft file" for="photoInput"><span id="photoLabel">Add a photo</span></label>
+          <input type="file" id="photoInput" accept="image/*">
+          <button type="button" class="link" id="photoOff" hidden>Remove photo</button>
+        </div>
+        <div id="cropRow" hidden><label for="zoomInput">Zoom (drag the photo to move it)</label>
+          <input type="range" id="zoomInput" min="1" max="3" step="0.01" value="1"></div>
+        <label for="dateInput">Date</label>
+        <input type="date" id="dateInput" min="2026-01-01" max="2026-12-31">
+        <label for="commentInput">Comment</label>
+        <textarea id="commentInput" maxlength="240" rows="3"></textarea>
+        <p class="error" id="compError" role="alert"></p>
+      </section>
+      <section id="step3" hidden>
+        <h2>Choose the colours</h2>
+        <div id="looks"></div>
+      </section>
+      <div class="row end">
+        <button type="button" class="link" id="compBack">Cancel</button>
+        <button type="submit" class="primary" id="compNext">Next</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="tops" aria-labelledby="topsTitle">
+  <h2 id="topsTitle">What mattered most?</h2>
+  <p class="hint">Tap up to three moments, the most important one first. They get a number on the page.</p>
+  <div class="topList"></div>
+  <div class="row end"><button type="button" class="primary" data-close>Done</button></div>
+</dialog>
+
+<dialog id="notes" aria-labelledby="notesTitle">
+  <form id="noteForm" autocomplete="off">
+    <h2 id="notesTitle">Leave a message</h2>
+    <ul id="noteList"></ul>
+    <label for="noteInput">Your message</label>
+    <textarea id="noteInput" maxlength="120" rows="2"></textarea>
+    <div class="row end"><button type="button" class="link" data-close>Close</button><button class="primary">Add message</button></div>
+  </form>
+</dialog>
+
+<dialog id="invite" aria-labelledby="invTitle">
+  <h2 id="invTitle">Write together</h2>
+  <p>Friends enter their name and this code on the welcome page. Up to 12 people can write in one album.</p>
+  <output id="invCode"></output>
+  <p class="hint" id="invHint"></p>
+  <div class="row end"><button type="button" class="link" data-close>Close</button><button type="button" class="primary" id="invCopy">Copy code</button></div>
+</dialog>
+
+<dialog id="finish" aria-labelledby="finTitle">
+  <h2 id="finTitle">Is your album finished?</h2>
+  <p id="finText"></p>
+  <div id="finTop"><h3>Which moments mattered most?</h3>
+    <p class="hint">Tap up to three, the most important one first. You can skip this.</p>
+    <div class="topList"></div></div>
+  <div class="row end"><button type="button" class="link" data-close>Not yet</button><button type="button" class="primary" id="finYes">Yes, celebrate</button></div>
+</dialog>
+
+<canvas id="party" aria-hidden="true"></canvas>
+<div id="toast" role="status"></div>
+
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/render.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
