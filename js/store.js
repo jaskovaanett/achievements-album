@@ -1,10 +1,7 @@
-// Ukládání alba. Dvě verze se stejnými funkcemi:
-//   localStore  - jen v tomto prohlížeči (IndexedDB)
-//   cloudStore  - společná databáze v Supabase
+// Ukládání alba: jen v tomto prohlížeči (IndexedDB).
 {
   const ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
   const err = c => Object.assign(new Error(c), { code: c });
-  const same = (a, b) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 
   const newCode = () => {
     let out = '';
@@ -56,34 +53,33 @@
         q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
       });
     }
+    async function add(a) {
+      const db = await open();
+      if (!db) { mem.set(a.code, a); return; }
+      await new Promise((res, rej) => {
+        const tx = db.transaction('albums', 'readwrite'); tx.objectStore('albums').add(a);
+        tx.oncomplete = res; tx.onabort = tx.onerror = () => rej(tx.error || err('SAVE_FAILED'));
+      });
+    }
     const entry = (a, id) => a.entries.find(e => e.id === id);
     const touch = (a, id, fn) => { const e = entry(a, id); if (e) { fn(e); e.rev = a.rev; } };
 
     return {
-      mode: 'local', every: 4000,
+      every: 4000,
       get volatile() { return volatile; },
       onChange: fn => channel?.addEventListener('message', e => fn(e.data)),
       async create(name) {
-        const db = await open(), member = crypto.randomUUID();
+        const member = crypto.randomUUID();
         const a = { code: newCode(), rev: 1, finished: false, members: [{ id: member, name: name.trim(), ink: 0 }], entries: [] };
-        if (!db) mem.set(a.code, a);
-        else await new Promise((res, rej) => {
-          const tx = db.transaction('albums', 'readwrite'); tx.objectStore('albums').add(a);
-          tx.oncomplete = res; tx.onabort = tx.onerror = () => rej(tx.error);
-        });
+        await add(a);
         return { code: a.code, member };
       },
-      join: (code, name) => change(code, a => {
-        let m = a.members.find(m => same(m.name, name));
-        if (!m) {
-          if (a.members.length >= 12) throw err('ALBUM_FULL');
-          a.members.push(m = { id: crypto.randomUUID(), name: name.trim(), ink: a.members.length });
-        }
-        return { code, member: m.id };
-      }),
       async sync(code, since) {
-        const a = await read(code);
-        if (!a) throw err('ALBUM_NOT_FOUND');
+        let a = await read(code);
+        if (!a) {
+          a = await bringHome(code); if (!a) throw err('ALBUM_NOT_FOUND');
+          await add(a).catch(async e => { if (!await read(code)) throw e; }); // jiné okno mohlo být rychlejší
+        }
         if (a.rev <= since) return null;
         return { rev: a.rev, finished: a.finished, settings: a.settings || {}, members: a.members,
           entries: a.entries.filter(e => e.rev > since).map(e => e.deleted ? { id: e.id, deleted: true } : structuredClone(e)) };
@@ -109,34 +105,18 @@
     };
   }
 
-  function cloudStore(url, key) {
-    const base = url.replace(/\/+$/, '') + '/rest/v1/rpc/album_';
-    const rpc = async (fn, body) => {
-      const r = await fetch(base + fn, {
-        method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-      });
-      if (!r.ok) {
-        const e = await r.json().catch(() => ({}));
-        throw err(e.message || 'SAVE_FAILED');
-      }
-      return r.status === 204 ? null : r.json();
-    };
-    return {
-      mode: 'cloud', every: 4000, volatile: false, onChange() {},
-      create: n => rpc('create', { p_name: n }),
-      join: (c, n) => rpc('join', { p_code: c, p_name: n }),
-      sync: (c, since) => rpc('sync', { p_code: c, p_since: since }),
-      save: (c, m, e) => rpc('save', { p_code: c, p_member: m, p_entry: e }),
-      remove: (c, m, id, d) => rpc('remove', { p_code: c, p_member: m, p_id: id, p_deleted: d }),
-      heart: (c, m, id) => rpc('heart', { p_code: c, p_member: m, p_id: id }),
-      note: (c, m, id, t) => rpc('note', { p_code: c, p_member: m, p_id: id, p_text: t }),
-      unnote: (c, m, id, n) => rpc('unnote', { p_code: c, p_member: m, p_id: id, p_note: n }),
-      finish: (c, m, f) => rpc('finish', { p_code: c, p_member: m, p_finished: f }),
-      settings: (c, m, s) => rpc('settings', { p_code: c, p_member: m, p_settings: s }),
-      top: (c, m, ids) => rpc('top', { p_code: c, p_member: m, p_top: ids })
-    };
+  /* Dočasné: alba založená, dokud appka používala společnou databázi, si prohlížeč stáhne k sobě.
+     Až bude databáze zrušená, smaž tuhle funkci i js/config.js. */
+  async function bringHome(code) {
+    const c = window.ALBUM_CONFIG || {};
+    if (!c.oldUrl) return null;
+    const r = await fetch(c.oldUrl + '/rest/v1/rpc/album_sync', {
+      method: 'POST', headers: { apikey: c.oldKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_code: code, p_since: 0 })
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); if (e.message === 'ALBUM_NOT_FOUND') return null; throw err('OFFLINE'); }
+    const a = await r.json();
+    return { code, rev: a.rev, finished: a.finished, settings: a.settings, members: a.members, entries: a.entries.filter(e => !e.deleted).map(e => ({ ...e, rev: a.rev })) };
   }
 
-  const cfg = window.ALBUM_CONFIG || {};
-  window.store = cfg.supabaseUrl && cfg.supabaseKey ? cloudStore(cfg.supabaseUrl, cfg.supabaseKey) : localStore();
+  window.store = localStore();
 }

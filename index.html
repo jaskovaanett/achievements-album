@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Achievements album</title>
-<meta name="claude:search" content="A shared canvas for everything you are proud of from 2026. People write down achievements, add polaroid photos, dates and comments, and place them freely on one page, alone or with friends who join by invitation code. A blurred green field welcomes you; inside is a white, minimal page with one huge serif title, polaroids lying across it and small notes in curated colour sets. Also: scrapbook, memory board, year in review.">
+<meta name="claude:search" content="A shared canvas for everything you are proud of from 2026. People write down achievements, add polaroid photos, dates and comments, and place them freely on one page. A blurred green field welcomes you; inside is a white, minimal page with one huge serif title, polaroids lying across it and small notes in curated colour sets. Also: scrapbook, memory board, year in review.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="One page for everything you are proud of from 2026. Write alone or together.">
+<meta name="description" content="One page for everything you are proud of from 2026.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f8eda6'/%3E%3Ctext x='16' y='24' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='28'%3Ea%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 
@@ -23,27 +23,13 @@
       <p class="lead">Everything you are proud of in 2026, on one page.</p>
       <label for="nameInput">Your name</label>
       <input id="nameInput" name="nickname" maxlength="30" required>
-      <div id="codeField" hidden>
-        <label for="codeInput">Invitation code</label>
-        <input id="codeInput" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false">
-      </div>
       <p class="error" id="startError" role="alert"></p>
       <div class="row">
         <button class="primary" id="startBtn">Create my album</button>
-        <button type="button" class="link" id="modeBtn">I have an invitation code</button>
       </div>
       <div id="recent"></div>
     </form>
-    <section id="codePanel" hidden>
-      <p class="lead" id="codeHello"></p>
-      <output id="codeBig"></output>
-      <p>Share this code with anyone you want to write with. Whoever has it can see and edit the whole album.</p>
-      <div class="row">
-        <button class="primary" id="openBtn">Open the album</button>
-        <button class="link" id="copyBtn">Copy code</button>
-      </div>
-    </section>
-    <p class="localNote" id="localNote" hidden>Trial version: albums are saved only in this browser.</p>
+    <p class="localNote">Your album is saved only in this browser, on this device. Download it when you finish, because clearing your browser data deletes it.</p>
   </div>
   </div>
 </main>
@@ -52,7 +38,6 @@
   <header>
     <button class="logo" id="homeBtn" title="Back to the welcome page">achievements album</button>
     <div id="people"></div>
-    <button class="nav" id="inviteBtn">Invite</button>
     <button class="nav" id="doneBtn">Finish</button>
   </header>
   <div id="board" role="application" aria-label="Album canvas. Tab to an achievement, move it with the arrow keys, resize it with plus and minus, press Enter to edit it.">
@@ -155,14 +140,6 @@
   </form>
 </dialog>
 
-<dialog id="invite" aria-labelledby="invTitle">
-  <h2 id="invTitle">Write together</h2>
-  <p>Friends enter their name and this code on the welcome page. Up to 12 people can write in one album.</p>
-  <output id="invCode"></output>
-  <p class="hint" id="invHint"></p>
-  <div class="row end"><button type="button" class="link" data-close>Close</button><button type="button" class="primary" id="invCopy">Copy code</button></div>
-</dialog>
-
 <dialog id="finish" aria-labelledby="finTitle">
   <h2 id="finTitle">Is your album finished?</h2>
   <p id="finText"></p>
@@ -175,9 +152,9 @@
 <canvas id="party" aria-hidden="true"></canvas>
 <div id="toast" role="status"></div>
 
-<script src="js/config.js"></script>
-<script src="js/store.js"></script>
-<script src="js/render.js"></script>
-<script src="js/app.js"></script>
+<script src="js/config.js?v=3"></script>
+<script src="js/store.js?v=3"></script>
+<script src="js/render.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

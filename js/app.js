@@ -16,8 +16,6 @@
     get(k, s = 'localStorage') { try { return JSON.parse(window[s].getItem('achievements.' + k)); } catch { return null; } },
     set(k, v, s = 'localStorage') { try { window[s].setItem('achievements.' + k, JSON.stringify(v)); } catch { /* bez úložiště to jde dál */ } }
   };
-  const pretty = c => c.replace(/(.{4})(?=.)/g, '$1-');
-  const clean = c => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -29,8 +27,7 @@
 
   /* ---------- hlášky ---------- */
   const MESSAGES = {
-    ALBUM_NOT_FOUND: 'We could not find an album with this code. Check it and try again.',
-    ALBUM_FULL: 'This album already has 12 people, so nobody else can join.',
+    ALBUM_NOT_FOUND: 'This album is no longer saved in this browser.',
     TOO_MANY_ENTRIES: 'This album is full (300 achievements).'
   };
   const say = (e, other) => MESSAGES[e?.code] || other;
@@ -41,16 +38,9 @@
     if (label) $('toast').append(el('button', { textContent: label, className: 'link', onclick: () => { $('toast').replaceChildren(); fn(); } }));
     toastTimer = setTimeout(() => $('toast').replaceChildren(), label ? 8000 : 4500);
   }
-  async function copy(text, btn) {
-    const old = btn.dataset.label ||= btn.textContent;
-    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
-    catch { btn.textContent = 'Select it and copy'; }
-    setTimeout(() => { btn.textContent = old; }, 2500);
-  }
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
   /* ---------- uvítací stránka ---------- */
-  let joining = false;
   function show(id) {
     for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
     clearInterval(timer);
@@ -58,45 +48,28 @@
   }
   function welcome() {
     stopParty(); me = album = null; selected = placing = null; panel(null); $('toast').replaceChildren();
-    show('welcome'); $('startForm').hidden = false; $('codePanel').hidden = true;
-    $('localNote').hidden = store.mode !== 'local';
+    show('welcome');
     if (!$('nameInput').value) $('nameInput').value = mem.get('name') || '';
     const list = mem.get('recent') || [];
     $('recent').replaceChildren(...list.map(r => el('button', {
-      type: 'button', className: 'link', textContent: `Continue as ${r.name} (${pretty(r.code)})`, onclick: () => enter(r)
+      type: 'button', className: 'link', textContent: `Open the album of ${r.name}${r.at ? ', started ' + new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : ''}`, onclick: () => enter(r)
     })));
   }
-  $('modeBtn').onclick = () => {
-    joining = !joining;
-    $('codeField').hidden = !joining; $('startError').textContent = '';
-    $('codeInput').required = joining;
-    $('startBtn').textContent = joining ? 'Join the album' : 'Create my album';
-    $('modeBtn').textContent = joining ? 'Start my own album' : 'I have an invitation code';
-    $(joining && $('nameInput').value ? 'codeInput' : 'nameInput').focus();
-  };
   $('startForm').onsubmit = async ev => {
     ev.preventDefault();
     const name = $('nameInput').value.trim(); $('startError').textContent = '';
     if (!name) { $('startError').textContent = 'Please enter your name.'; return; }
     $('startBtn').disabled = true;
     try {
-      const r = joining ? await store.join(clean($('codeInput').value), name) : await store.create(name);
-      const session = { ...r, name }; mem.set('name', name);
-      remember(session);
-      if (joining) await enter(session);
-      else {
-        $('startForm').hidden = true; $('codePanel').hidden = false;
-        $('codeHello').textContent = `Hi ${name}, this is your invitation code`;
-        $('codeBig').textContent = pretty(r.code);
-        $('openBtn').onclick = () => enter(session); $('openBtn').focus();
-        $('copyBtn').onclick = () => copy(pretty(r.code), $('copyBtn'));
-      }
+      const session = { ...await store.create(name), name, at: Date.now() }; mem.set('name', name);
+      navigator.storage?.persist?.().catch(() => {}); // prohlížeč pak album sám neuklidí
+      await enter(session);
     } catch (e) {
-      $('startError').textContent = say(e, 'That did not work. Check your connection and try again.');
+      $('startError').textContent = say(e, 'That did not work. Try again.');
     }
     $('startBtn').disabled = false;
   };
-  const remember = s => mem.set('recent', [s, ...(mem.get('recent') || []).filter(r => r.code !== s.code || r.member !== s.member)].slice(0, 4));
+  const remember = s => mem.set('recent', [s, ...(mem.get('recent') || []).filter(r => r.code !== s.code || r.member !== s.member)].slice(0, 50));
   const forget = s => mem.set('recent', (mem.get('recent') || []).filter(r => r.code !== s.code));
 
   async function enter(session) {
@@ -392,7 +365,7 @@
     const b = (textContent, onclick, className = '') => el('button', { textContent, onclick, className });
     $('bar').replaceChildren(...placing
       ? [el('p', { textContent: 'Drag it, or tap where it should go.' }), b('Back', back), b('Place it here', confirmPlace, 'primary')]
-      : e ? [b('Edit', () => edit(e.id)), b('Colours & size', () => panel(panelFor?.mode === 'style' ? null : 'style')), b(liked ? 'Take heart back' : 'Give a heart', () => heart(e.id)), b('Message', () => notes(e.id)),
+      : e ? [b('Edit', () => edit(e.id)), b('Colours & size', () => panel(panelFor?.mode === 'style' ? null : 'style')),
         b('Delete', () => remove(e.id), 'danger')]
       : [b('Add an achievement', () => compose(), 'primary')]);
   }
@@ -721,14 +694,6 @@
     const text = $('noteInput').value.trim(), id = noteFor; if (!text) { $('noteInput').focus(); return; }
     if (await change(id, null, () => store.note(me.code, me.member, id, text))) $('notes').close();
   };
-  $('inviteBtn').onclick = () => {
-    $('invCode').textContent = pretty(me.code);
-    $('invHint').textContent = store.mode === 'local'
-      ? 'Trial version: for now the code works only in this browser, for example in a second window.'
-      : 'Whoever has the code can see and edit the whole album, so share it only with people you trust.';
-    $('invite').showModal();
-  };
-  $('invCopy').onclick = () => copy(pretty(me.code), $('invCopy'));
 
   /* ---------- dokončení a výsledek ---------- */
   const amount = () => { const n = album.entries.size; return n === 1 ? '1 achievement' : `${n} achievements`; };
@@ -741,7 +706,7 @@
   $('finYes').onclick = async () => {
     $('finYes').disabled = true;
     try { await store.finish(me.code, me.member, true); album.finished = true; $('finish').close(); result(); }
-    catch (e) { $('finish').close(); toast(say(e, 'That did not work. Check your connection and try again.')); }
+    catch (e) { $('finish').close(); toast(say(e, 'That did not work. Try again.')); }
     $('finYes').disabled = false;
   };
   let art = null, artUrl, turn = 0, only = 'all', friends = false;
@@ -785,7 +750,7 @@
     for (const b of $('resultWho').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.who === only);
     $('friendsRow').hidden = only === 'all' || ![...album.entries.values()].some(e => e.member === me.member && [...e.hearts, ...e.notes.map(x => x.member)].some(m => m !== me.member));
     $('friendsBox').checked = friends;
-    $('resultText').textContent = `${n === 1 ? '1 achievement' : n + ' achievements'} from 2026 by ${names.length ? names.join(', ') + ' and ' : ''}${last}. The album is saved and you can open it again from the welcome page.`;
+    $('resultText').textContent = `${n === 1 ? '1 achievement' : n + ' achievements'} from 2026 by ${names.length ? names.join(', ') + ' and ' : ''}${last}. It is saved only in this browser, so download it to keep it.`;
     const lists = pick.names.map(m => [m, (m.top || []).map(id => album.entries.get(id)).filter(e => e && pick.entries.some(x => x.id === e.id))]).filter(x => x[1].length);
     $('resultTop').replaceChildren(...lists.map(([m, top]) => el('section', {}, el('h2', { textContent: pick.names.length > 1 ? `what mattered most to ${m.name}` : 'what mattered most' }),
       el('ol', {}, ...top.map(e => el('li', { textContent: e.title }))))));
@@ -903,4 +868,5 @@
   pc.addEventListener('pointerdown', skip); addEventListener('keydown', skip);
 
   welcome();
+  for (const r of mem.get('recent') || []) store.sync(r.code, 1e15).catch(() => {}); // alba ze staré databáze si prohlížeč hned stáhne
 }

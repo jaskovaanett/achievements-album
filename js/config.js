@@ -1,8 +1,6 @@
-// Dokud jsou obě hodnoty prázdné, album běží jen v tomto prohlížeči.
-// Pro psaní ve dvou z různých zařízení sem vlož adresu a veřejný klíč
-// ze Supabase (Project Settings > API Keys > Publishable key).
-// Publishable key je určený do veřejného kódu. Tajný (secret) klíč sem nikdy nedávej.
+// Dočasné: odkud si prohlížeč jednou stáhne album založené ve společné databázi.
+// Po zrušení databáze se soubor může smazat. Klíč je veřejný (publishable).
 window.ALBUM_CONFIG = {
-  supabaseUrl: 'https://afnrqqsldnyxytndpcsv.supabase.co',
-  supabaseKey: 'sb_publishable_ayfdKeeO2ioqhpTee4McPg_jmunq-Vi'
+  oldUrl: 'https://afnrqqsldnyxytndpcsv.supabase.co',
+  oldKey: 'sb_publishable_ayfdKeeO2ioqhpTee4McPg_jmunq-Vi'
 };
