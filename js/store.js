@@ -86,6 +86,15 @@
         if (e) Object.assign(e, d, { rev: a.rev });
         else a.entries.push({ photo: null, hearts: [], notes: [], ...d, member, rev: a.rev });
       }),
+      // Víc zápisů a nastavení najednou, aby se seskupení měsíce uložilo celé, nebo vůbec
+      batch: (code, member, list, patch) => change(code, a => {
+        for (const d of list) {
+          const e = entry(a, d.id);
+          if (e) Object.assign(e, d, { rev: a.rev });
+          else a.entries.push({ photo: null, hearts: [], notes: [], ...d, member, rev: a.rev });
+        }
+        if (patch) a.settings = { ...a.settings, ...patch };
+      }),
       remove: (code, member, id, deleted) => change(code, a => touch(a, id, e => { e.deleted = deleted; })),
       heart: (code, member, id) => change(code, a => touch(a, id, e => {
         e.hearts = e.hearts.includes(member) ? e.hearts.filter(h => h !== member) : [...e.hearts, member];

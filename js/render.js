@@ -218,7 +218,7 @@
   function setup(s) {
     s = s || {};
     return { calendar: s.calendar === true, place: PLACES.includes(s.place) ? s.place : 'above', size: between(s.size, .4, 1, 1),
-      year: between(s.year, .5, 6, 1), names: between(s.names, .5, 6, 1), ink: hex(s.ink), page: hex(s.page) || '#ffffff' };
+      year: between(s.year, .5, 6, 1), names: between(s.names, .5, 6, 1), ink: hex(s.ink), page: hex(s.page) || '#ffffff', tall: s.calendar === true ? 0 : between(s.tall, 0, 60000, 0) };
   }
   // Výška řádku s rokem a jmény
   const capOf = s => Math.round(21 * Math.max(s.year, s.names));
@@ -226,7 +226,7 @@
   // na svých dnech nepohnou. Souřadnice zápisů začínají vždy v rohu původní plochy.
   function page(s) {
     const o = setup(s), { calendar, place, size } = o, cap = capOf(o), p = { x: 0, y: 0, w: W, h: H };
-    if (!calendar) return p;
+    if (!calendar) { if (o.tall) { p.y = place === 'off' ? 0 : 230; p.h = o.tall - p.y; } return p; }
     const up = Math.round(99 + cap + 200 * size), side = Math.round(89 + cap + 122 * size);
     if (place === 'above') { p.y = -up; p.h += up; } else if (place === 'below') p.h += up; else if (place === 'beside') { p.x = -side; p.w += side; }
     else if (place !== 'off') p.h += cap + 40; // rok a jména pod kalendářem, aby se nepletly do čísel
@@ -274,13 +274,54 @@
       const b = monthBox(m), cw = (b.w - 60) / 7, first = (new Date(2026, m, 1).getDay() + 6) % 7, days = new Date(2026, m + 1, 0).getDate();
       c.fillStyle = mix(on, bg, .72); c.textAlign = 'left'; c.font = `400 44px ${SERIF}`; c.fillText(MONTHS[m].toLowerCase(), b.x + 30, b.y + 56);
       c.fillStyle = mix(on, bg, .5); c.textAlign = 'center'; c.font = fnt(18, SANS);
-      for (let d = 1; d <= days; d++) {
+      if (!settings.bare?.includes(m)) for (let d = 1; d <= days; d++) {
         const i = first + d - 1;
         c.fillText(d, b.x + 30 + (i % 7 + .5) * cw, b.y + 104 + (i / 7 | 0) * 44);
       }
     }
   }
   const monthBox = m => ({ x: 20 + (m % 4) * 490, y: 20 + (m / 4 | 0) * 390, w: 490, h: 390 });
+
+  // Uspořádání skupiny zápisů do plochy w x h: stejně široké sloupce, co největší lístky.
+  // list: [{ id, w, h }]. Když se nevejdou ani při nejmenším měřítku, plocha se protáhne dolů.
+  function pack(list, w, h, max, min = .03) {
+    for (let s = max; ; s *= .97) {
+      const last = s * .97 < min, cw = IW * s, gap = cw * .07 + 3, cols = Math.min(list.length, Math.floor((w + gap) / (cw + gap)));
+      if (cols < 1 && !last) continue;
+      const ends = Array(Math.max(1, cols)).fill(0), out = new Map();
+      for (const i of list) {
+        const c = ends.indexOf(Math.min(...ends)), k = cw / i.w;
+        out.set(i.id, { x: c * (cw + gap), y: ends[c], scale: k }); ends[c] += i.h * k + gap;
+      }
+      const high = Math.max(...ends) - gap;
+      if (high <= h || last) return { at: out, h: high, s };
+    }
+  }
+  // Skupina uvnitř jednoho měsíce v kalendáři (pod jeho názvem)
+  function packMonth(m, list) {
+    const b = monthBox(m), { at } = pack(list, 430, 306, .85);
+    for (const [id, q] of at) at.set(id, { x: Math.round((b.x + 30 + q.x) * 10) / 10, y: Math.round((b.y + 72 + q.y) * 10) / 10, scale: Math.floor(q.scale * 1e4) / 1e4 });
+    return at;
+  }
+  // Všechny zápisy pohromadě na stránce bez kalendáře. Začnou pod nadpisem a stránka se prodlouží, kolik je potřeba.
+  function packPage(s, list) {
+    const top = setup(s).place === 'off' ? 60 : 960 + Math.max(0, capOf(setup(s)) - 21), { at, h } = pack(list, W - 140, Math.max(420, Math.ceil(list.length / 8) * 330), 1.25, .95);
+    for (const [id, q] of at) at.set(id, { x: Math.round((q.x + 70) * 10) / 10, y: Math.round((top + q.y) * 10) / 10, scale: Math.floor(q.scale * 1e4) / 1e4 });
+    return { at, tall: Math.max(H, Math.ceil(top + h + 60)) };
+  }
+  // Plný měsíc jako samostatná stránka PDF, aby se z něj dalo číst
+  async function drawMonth(m, entries, members, settings) {
+    const pad = 70, top = 250, bg = setup(settings).page, on = inkFor(bg), ink = setup(settings).ink;
+    const p = pack(entries.map(e => { const { w, h } = layout(e, members); return { id: e.id, w, h }; }), W - pad * 2, 1000, 1.7, .8);
+    const h = Math.max(1200, Math.ceil(p.h) + top + pad), k = Math.min(1.25, Math.sqrt(12e6 / (W * h))), cv = document.createElement('canvas');
+    cv.width = Math.floor(W * k); cv.height = Math.floor(h * k);
+    const c = cv.getContext('2d'); c.scale(k, k); c.fillStyle = bg; c.fillRect(0, 0, W, h); c.textBaseline = 'alphabetic';
+    c.fillStyle = ink && contrast(ink, bg) >= 1.6 ? ink : on; c.textAlign = 'left'; tight(c, MONTHS[m].toLowerCase(), 190, 'normal', -.045).draw(pad - 6, 180);
+    for (const e of entries) { const q = p.at.get(e.id); await drawItem(c, { ...e, x: pad + q.x, y: top + q.y, scale: q.scale }, members); }
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', .9)), page = { width: cv.width, height: cv.height, blob };
+    cv.width = cv.height = 0; if (!blob) throw new Error('no image');
+    return page;
+  }
 
   async function fonts() {
     await Promise.all(['400 20px "Instrument Serif"', 'italic 400 20px "Instrument Serif"', '400 20px "Instrument Sans"', '500 20px "Instrument Sans"']
@@ -300,24 +341,25 @@
     return cv;
   }
 
-  // PDF s jednou stránkou a obrázkem, bez knihovny
-  async function pdf(cv) {
-    const blob = cv.blob || await new Promise(r => cv.toBlob(r, 'image/jpeg', .93)), jpg = new Uint8Array(await blob.arrayBuffer());
-    const w = 1191, h = Math.round(w * cv.height / cv.width), enc = new TextEncoder(), parts = [], at = []; let len = 0;
+  // PDF, kde je každá stránka jeden obrázek, bez knihovny. pages: [{ width, height, blob }]
+  async function pdf(pages) {
+    const enc = new TextEncoder(), parts = [], at = []; let len = 0;
     const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
     const obj = (n, s) => { at[n] = len; put(`${n} 0 obj\n${s}`); };
-    const draw = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`;
     put('%PDF-1.4\n');
     obj(1, '<</Type/Catalog/Pages 2 0 R>>\nendobj\n');
-    obj(2, '<</Type/Pages/Kids[3 0 R]/Count 1>>\nendobj\n');
-    obj(3, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>\nendobj\n`);
-    obj(4, `<</Length ${draw.length}>>stream\n${draw}\nendstream\nendobj\n`);
-    obj(5, `<</Type/XObject/Subtype/Image/Width ${cv.width}/Height ${cv.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`);
-    put(jpg); put('\nendstream\nendobj\n');
-    const x = len;
-    put(`xref\n0 6\n0000000000 65535 f \n${[1, 2, 3, 4, 5].map(i => String(at[i]).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
+    obj(2, `<</Type/Pages/Kids[${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]/Count ${pages.length}>>\nendobj\n`);
+    for (const [i, p] of pages.entries()) {
+      const n = 3 + i * 3, w = 1191, h = Math.round(w * p.height / p.width), draw = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`, jpg = new Uint8Array(await p.blob.arrayBuffer());
+      obj(n, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I ${n + 2} 0 R>>>>/Contents ${n + 1} 0 R>>\nendobj\n`);
+      obj(n + 1, `<</Length ${draw.length}>>stream\n${draw}\nendstream\nendobj\n`);
+      obj(n + 2, `<</Type/XObject/Subtype/Image/Width ${p.width}/Height ${p.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`);
+      put(jpg); put('\nendstream\nendobj\n');
+    }
+    const x = len, size = at.length;
+    put(`xref\n0 ${size}\n0000000000 65535 f \n${at.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${size}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`);
     return new Blob(parts, { type: 'application/pdf' });
   }
 
-  window.draw = { INKS, SETS, MONTHS, W, H, IW, PH, PLACES, setup, page, inkFor, contrast, paperOf, inkOf, hex, layout, domItem, drawPaper, monthBox, drawAlbum, pdf, fonts, loadImg };
+  window.draw = { INKS, SETS, MONTHS, W, H, IW, PH, PLACES, setup, page, inkFor, contrast, paperOf, inkOf, hex, layout, domItem, drawPaper, monthBox, packMonth, packPage, drawMonth, drawAlbum, pdf, fonts, loadImg };
 }

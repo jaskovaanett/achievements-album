@@ -70,6 +70,7 @@ header .nav:hover,.logo:hover{text-decoration:underline;text-underline-offset:5p
 #board.pan{cursor:grabbing}
 #sheet{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 #paper{position:absolute;pointer-events:none}
+#monthLinks button{position:absolute;width:90px;min-height:48px;padding:0;text-align:end;font-weight:400;font-size:20px;color:var(--on);opacity:.6;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}#monthLinks button:hover,#monthLinks button:focus-visible{opacity:1}
 .item{position:absolute;transform-origin:0 0;cursor:grab;-webkit-touch-callout:none}
 .item *{pointer-events:none;position:absolute;display:block}
 .item span{white-space:pre}
@@ -167,7 +168,7 @@ dialog output{margin:16px 0}
 #result{overflow:auto;padding:clamp(20px,3.500vw,44px) clamp(16px,4vw,60px) 48px}
 .resultHead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 40px;align-items:end;max-width:1400px;margin:0 auto 28px}
 .resultHead h1{font-size:clamp(60px,min(11vw,19dvh),150px);line-height:.8;letter-spacing:-.045em;grid-row:span 4}
-.resultHead p{max-width:44ch}
+.resultHead p{max-width:44ch}#resultMonths{margin-top:6px}#resultMonths:empty{display:none}
 #resultWho{margin:0}#friendsRow{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}#friendsRow input{width:20px;height:20px;min-height:0;accent-color:#111}
 #resultView{max-width:1400px;margin:auto;cursor:zoom-in}#resultView.big{cursor:zoom-out}
 #resultLive{position:relative;overflow:hidden;width:100%;outline:1px solid var(--line)}

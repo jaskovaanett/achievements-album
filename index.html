@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="One page for everything you are proud of from 2026.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f8eda6'/%3E%3Ctext x='16' y='24' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='28'%3Ea%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 
@@ -41,7 +41,7 @@
     <button class="nav" id="doneBtn">Finish</button>
   </header>
   <div id="board" role="application" aria-label="Album canvas. Tab to an achievement, move it with the arrow keys, resize it with plus and minus, press Enter to edit it.">
-    <div id="sheet"><canvas id="paper" aria-hidden="true"></canvas><div id="items"></div></div>
+    <div id="sheet"><canvas id="paper" aria-hidden="true"></canvas><div id="monthLinks" hidden></div><div id="items"></div></div>
     <div id="grips" hidden aria-hidden="true"></div>
     <div id="empty">
       <h2>What are you proud of?</h2>
@@ -49,6 +49,10 @@
     </div>
   </div>
   <div id="views">
+    <button id="yearBtn" hidden>Whole year</button>
+    <button id="prevBtn" hidden></button>
+    <button id="nextBtn" hidden></button>
+    <button id="tidyBtn" aria-pressed="false">Tidy up</button>
     <button id="calBtn" aria-pressed="false">Calendar</button>
     <button id="pageBtn" aria-pressed="false">Title &amp; page</button>
     <button id="topBtn">Top 3</button>
@@ -63,7 +67,7 @@
 <main id="result" class="screen" hidden>
   <div class="resultHead" id="resultHead">
     <h1>your 2026</h1>
-    <p id="resultText"></p>
+    <div><p id="resultText"></p><p id="resultMonths"></p></div>
     <div class="row">
       <div id="resultWho" class="tabs" role="group" aria-label="What to export" hidden><button type="button" data-who="all">Everyone</button><button type="button" data-who="mine">Only mine</button></div>
       <label id="friendsRow" hidden><input type="checkbox" id="friendsBox">Keep hearts and messages from friends</label>
@@ -152,8 +156,8 @@
 <canvas id="party" aria-hidden="true"></canvas>
 <div id="toast" role="status"></div>
 
-<script src="js/store.js?v=5"></script>
-<script src="js/render.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/store.js?v=6"></script>
+<script src="js/render.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

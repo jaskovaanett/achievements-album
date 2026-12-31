@@ -13,6 +13,10 @@ Open `index.html` in a browser.
 1. Upload the contents of this folder to a repository.
 2. In the repository open **Settings > Pages**, choose **Deploy from a branch**, then the `main` branch and the `/ (root)` folder.
 
+## Many moments
+
+**Tidy up** arranges everything neatly and makes the page longer when needed; tap it again to go back. With the calendar on, click a month to open it, fill it and arrange it. A month with four or more moments in its group also gets its own page in the PDF.
+
 ## Where albums are saved
 
 Only in the browser that made them (IndexedDB). Nobody else can see them, and nobody can recover them: they disappear when the browser data is deleted, and they do not move to another device. Safari can also remove them after a week without a visit. Download the album when it is finished.

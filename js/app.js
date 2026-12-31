@@ -25,6 +25,91 @@
   let timer = 0, crew = [], crewKey = '';
   const nodes = new Map();
 
+  /* ---------- skupiny v měsících ---------- */
+  // Měsíc může být „neat": jeho zápisy se pak skládají samy do úhledné skupiny a uložená místa
+  // zůstávají beze změny. Seznam takových měsíců je v settings.neat. Kliknutím se měsíc otevře (open).
+  let open = null, auto = new Map(), groups = [], loose = null;
+  // Stejně funguje celá stránka: settings.tidy srovná všechny měsíce, bez kalendáře všechny zápisy ('all').
+  const cal = () => D.setup(album.settings).calendar, tidy = () => album.settings.tidy === true;
+  const name = m => D.MONTHS[m] || 'the page';
+  const isNeat = m => tidy() ? (m === 'all') !== cal() : neat().includes(m);
+  const setNeat = m => m === 'all' ? { tidy: true } : { neat: [...without(m), m] };
+  const setFree = m => m === 'all' ? { tidy: false, tall } : { tidy: false, neat: tidy() ? D.MONTHS.map((_, i) => i).filter(i => i !== m) : without(m) };
+  let tall = 0; // jak dlouhá je srovnaná stránka
+  const pageSet = () => {
+    if (tidy() && !cal()) return { ...album.settings, tall };
+    const bare = groups.flatMap((g, m) => g.length > 2 && g.every(e => auto.has(e.id)) ? [m] : []); // mezi lístky by čísla dnů rušila
+    return bare.length ? { ...album.settings, bare } : album.settings;
+  };
+  const neat = () => Array.isArray(album.settings.neat) ? album.settings.neat : [];
+  const sizes = new WeakMap();
+  const size = e => { let s = sizes.get(e); if (s?.key !== crewKey) { const { w, h } = D.layout(e, crew.length ? crew : album.members); sizes.set(e, s = { key: crewKey, w, h }); } return s; };
+  const monthAt = p => { const i = Math.floor((p.x - 20) / 490), j = Math.floor((p.y - 20) / 390); return i >= 0 && i < 4 && j >= 0 && j < 3 ? j * 4 + i : null; };
+  // Zápis patří do měsíce podle data; bez data podle toho, kde leží
+  const monthOf = e => { if (e.date) return +e.date.split('-')[1] - 1; const { w, h } = size(e), p = { x: e.x + w * e.scale / 2, y: Math.min(1180, e.y + h * e.scale / 2) }; return monthAt(tidy() ? { x: clamp(p.x, 25, 1975), y: Math.max(25, p.y) } : p); };
+  const inBox = (e, m) => { const b = D.monthBox(m), { w, h } = size(e); return e.x >= b.x + 4 && e.y >= b.y + 4 && e.x + w * e.scale <= b.x + b.w - 4 && e.y + h * e.scale <= b.y + b.h - 4; };
+  function regroup() {
+    const all = [...album.entries.values()], order = (a, b) => (a.date || '9').localeCompare(b.date || '9') || a.z - b.z || (a.id < b.id ? -1 : 1), dims = list => list.sort(order).map(e => { const { w, h } = size(e); return { id: e.id, w, h }; });
+    if (placing) all.push(placing.e);
+    groups = D.MONTHS.map(() => []); auto = new Map(); tall = 0;
+    for (const e of all) { const j = placing?.e === e ? placing.join : null, m = j != null && j !== 'all' ? j : monthOf(e); if (m != null) groups[m].push(e); }
+    groups.all = [];
+    if (tidy() && !cal()) {
+      groups.all = placing && placing.join == null ? all.filter(e => e !== placing.e) : all;
+      const r = D.packPage(album.settings, dims(groups.all)); auto = r.at; tall = r.tall; return;
+    }
+    for (const [m, list] of groups.entries()) {
+      // Otevřený měsíc ukáže hezky pohromadě i zápisy, které na celé stránce leží jinde
+      if (!list.length || !(isNeat(m) || placing?.join === m || (open === m && !list.every(e => inBox(e, m))))) continue;
+      for (const [id, q] of D.packMonth(m, dims(list))) auto.set(id, q);
+    }
+  }
+  // Na celé stránce drží skupina pohromadě: kliknutí ji otevře, neposouvá se po jednom
+  const fixed = e => open == null && !placing && auto.has(e.id) && cal();
+  const groupOf = e => groups.all.length ? 'all' : monthOf(e);
+  const without = m => neat().filter(x => x !== m);
+  // Ruční posun ve skupině: zápisy dostanou místa, na kterých právě jsou, a měsíc se přestane skládat sám
+  function loosen(m) {
+    if (loose || m == null) return;
+    const list = groups[m].filter(e => e !== placing?.e && auto.has(e.id));
+    const free = setFree(m);
+    loose = { m, free, settings: album.settings, before: list.map(({ id, x, y, scale }) => ({ id, x, y, scale })), patches: list.map(e => ({ id: e.id, ...auto.get(e.id) })) };
+    pageTrial = loose.settings; album.settings = { ...album.settings, ...free };
+    for (const p of loose.patches) album.entries.set(p.id, { ...album.entries.get(p.id), ...p });
+    if (placing) { Object.assign(placing.e, auto.get(placing.e.id)); placing.join = null; }
+    regroup();
+  }
+  function tighten() { // vrátí loosen() zpět
+    if (!loose) return;
+    for (const p of loose.before) if (album.entries.has(p.id)) album.entries.set(p.id, { ...album.entries.get(p.id), ...p });
+    album.settings = loose.settings; loose = pageTrial = null;
+  }
+  async function commit(id, patch) {
+    const l = loose, code = me.code, who = me.member, list = l.patches.map(p => p.id === id ? { ...p, ...patch } : p);
+    album.entries.set(id, { ...album.entries.get(id), ...patch });
+    try { await store.batch(code, who, list, l.free); }
+    catch (e) { if (loose === l) { tighten(); render(); } toast(say(e, 'This change was not saved. Try again.')); return; }
+    if (loose === l) loose = pageTrial = null;
+    render(); sync();
+    toast(`You can now arrange ${name(l.m)} freely.`, 'Undo', async () => {
+      if (me?.code !== code) return;
+      try { await store.batch(code, who, l.before.filter(p => album.entries.has(p.id)), { neat: l.settings.neat || [], tidy: l.settings.tidy === true, tall: l.settings.tall || 0 }); await sync(); } catch { toast('Undo did not work. Try again.'); }
+    });
+  }
+  const gather = m => setPage(setNeat(m), true);
+
+  function openMonth(m) {
+    if (placing) return;
+    open = m; selected = null; panel(null); render(); focusMonth();
+  }
+  const closeMonth = () => { open = null; selected = null; panel(null); render(); fit(); };
+  // Otevřený měsíc začne tak velký, aby se lístky daly číst; zbytek se posune
+  function focusMonth() {
+    const b = P(), small = Math.min(...groups[open].map(e => size(e).w * shown(e).scale)), k = Math.min(8, Math.min(170, board.clientWidth * .43) / small);
+    fit(); if (!groups[open].length || k <= view.k * 1.05) return;
+    fitted = false; view = { k, x: b.w * k > board.clientWidth ? 16 - (b.x + 26) * k : (board.clientWidth - b.w * k) / 2 - b.x * k, y: room().top - (b.y + 16) * k }; look();
+  }
+
   /* ---------- hlášky ---------- */
   const MESSAGES = {
     ALBUM_NOT_FOUND: 'This album is no longer saved in this browser.',
@@ -47,7 +132,7 @@
     if (id === 'album') { timer = setInterval(sync, store.every); }
   }
   function welcome() {
-    stopParty(); me = album = null; selected = placing = null; panel(null); $('toast').replaceChildren();
+    stopParty(); me = album = null; selected = placing = open = loose = pageTrial = null; panel(null); $('toast').replaceChildren();
     show('welcome');
     if (!$('nameInput').value) $('nameInput').value = mem.get('name') || '';
     const list = mem.get('recent') || [];
@@ -74,7 +159,7 @@
 
   async function enter(session) {
     me = session; album = { rev: 0, finished: false, settings: {}, members: [], entries: new Map() };
-    panel(null); nodes.clear(); $('items').replaceChildren();
+    open = loose = pageTrial = null; auto = new Map(); panel(null); nodes.clear(); $('items').replaceChildren();
     try { await pull(); } catch (e) {
       if (e?.code === 'ALBUM_NOT_FOUND') forget(session);
       welcome(); $('startError').textContent = say(e, 'The album could not be opened. Check your connection and try again.');
@@ -132,14 +217,14 @@
   /* ---------- plocha ---------- */
   const board = $('board'), sheet = $('sheet');
   let paperFor = '', fitted = false, pageTrial = null;
-  const pageKey = () => JSON.stringify([album.settings, album.members.map(m => m.name)]);
-  const P = () => D.page(album.settings);
+  const pageKey = () => JSON.stringify([open, pageSet(), album.members.map(m => m.name)]);
+  const P = () => open == null ? D.page(pageSet()) : D.monthBox(open);
   function paper() {
-    const c = $('paper'), p = P(), s = D.setup(album.settings), on = D.inkFor(s.page); c.width = p.w * 1.5; c.height = p.h * 1.5;
+    const c = $('paper'), p = P(), s = D.setup(album.settings), on = D.inkFor(s.page); q = open == null ? 1.5 : 4; c.width = p.w * q; c.height = p.h * q;
     Object.assign(c.style, { left: p.x + 'px', top: p.y + 'px', width: p.w + 'px', height: p.h + 'px' });
-    const x = c.getContext('2d'); x.scale(1.5, 1.5); x.translate(-p.x, -p.y); D.drawPaper(x, album.settings, album.members); paperFor = pageKey();
+    const x = c.getContext('2d'); x.scale(q, q); x.translate(-p.x, -p.y); D.drawPaper(x, open == null ? pageSet() : { ...pageSet(), place: 'off' }, album.members); paperFor = pageKey();
     $('album').style.setProperty('--on', on); board.style.background = s.page;
-    $('calBtn').setAttribute('aria-pressed', s.calendar);
+    $('calBtn').setAttribute('aria-pressed', s.calendar); $('monthLinks').hidden = !s.calendar || open != null;
   }
   // Místo, které na ploše zbývá vedle otevřeného panelu (na mobilu nad ním)
   function room() {
@@ -147,7 +232,7 @@
     if (!b.hidden) { if (r.w > 760) r.w -= b.offsetWidth + 20; else r.h -= b.offsetHeight; }
     // nahoře je lišta (na mobilu dvě), dole tlačítko, které by u delší stránky zakrylo nadpis
     const wide = board.clientWidth > 760;
-    r.top = wide ? 62 : 104; r.free = r.h - r.top - (P().h > D.H && (wide || b.hidden) ? 78 : 14);
+    r.top = wide ? 62 : 104; r.free = r.h - r.top - ((open != null || P().h > D.H) && (wide || b.hidden) ? 78 : 14);
     return r;
   }
   const fitK = () => { const p = P(), r = room(); return Math.min((r.w - 24) / p.w, r.free / p.h); };
@@ -161,19 +246,22 @@
     sheet.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`; grips();
   }
   function zoom(f, cx = board.clientWidth / 2, cy = board.clientHeight / 2) {
-    const k = clamp(view.k * f, fitK() * .8, 2.5), r = k / view.k; fitted = false;
+    const k = clamp(view.k * f, fitK() * .8, open == null ? 2.5 : 10), r = k / view.k; fitted = false;
     view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r }; look();
   }
   function fit() {
     const p = P(), r = room(), k = fitK(); fitted = true;
     view = { k, x: (r.w - p.w * k) / 2 - p.x * k, y: r.top + Math.max(0, (r.free - p.h * k) / (board.clientWidth < 760 ? 4 : 2)) - p.y * k }; look();
   }
-  function home() { fit(); if (view.k < .36 && album.entries.size) { const p = P(); fitted = false; view = { k: .42, x: -p.x * .42, y: 106 - p.y * .42 }; look(); } }
+  function home() {
+    fit(); const q = P(), k = Math.min(.62, Math.max(.42, (board.clientWidth - 24) / q.w)); // dlouhá stránka začne nahoře a čitelná
+    if (q.h > 1700 && !cal() && view.k < k) { fitted = false; view = { k, x: Math.max(0, (board.clientWidth - q.w * k) / 2) - q.x * k, y: room().top - q.y * k }; look(); return; }
+    if (view.k < .36 && album.entries.size) { const p = P(); fitted = false; view = { k: .42, x: -p.x * .42, y: 106 - p.y * .42 }; look(); } }
   function center(e, k) {
     const { w, h } = D.layout(e, album.members), r = room(), q = shown(e); fitted = false;
     view.k = Math.max(view.k, k);
-    view.x = r.w / 2 - (q.x + w * e.scale / 2) * view.k;
-    view.y = (r.h + 30) / 2 - (q.y + h * e.scale / 2) * view.k; look();
+    view.x = r.w / 2 - (q.x + w * q.scale / 2) * view.k;
+    view.y = (r.h + 30) / 2 - (q.y + h * q.scale / 2) * view.k; look();
   }
   $('zoomIn').onclick = () => zoom(1.3); $('zoomOut').onclick = () => zoom(1 / 1.3); $('fitBtn').onclick = fit;
   new ResizeObserver(() => { if (me && !$('album').hidden) look(); }).observe(board);
@@ -185,30 +273,32 @@
     else { fitted = false; view.x -= ev.deltaX * u; view.y -= ev.deltaY * u; look(); }
   }, { passive: false });
 
+  const edge = () => open == null ? [28, 18] : [8, 8];
   const within = (e, w, h) => { // zápis zůstane na stránce
     const p = P(), fitTo = (v, a, len, size) => clamp(v, a, Math.max(a, a + len - size));
-    return { x: Math.round(fitTo(e.x, p.x + 28, p.w - 56, w * e.scale)), y: Math.round(fitTo(e.y, p.y + 18, p.h - 36, h * e.scale)) };
+    const [mx, my] = edge(), r = v => Math.round(v * 10) / 10;
+    return { x: r(fitTo(e.x, p.x + mx, p.w - mx * 2, w * e.scale)), y: r(fitTo(e.y, p.y + my, p.h - my * 2, h * e.scale)) };
   };
   const keep = e => { const { w, h } = D.layout(e, album.members); return Object.assign(e, within(e, w, h)); };
-  const shown = e => keep({ ...e }); // kde je vidět, i když se stránka mezitím zmenšila
-  const topZ = () => Math.max(0, ...[...album.entries.values()].map(e => e.z)) + 1;
+  const shown = e => auto.has(e.id) ? { ...e, ...auto.get(e.id) } : keep({ ...e }); // kde je vidět, i když se stránka mezitím zmenšila
+  const topZ = () => Math.max(0, ...[...album.entries.values()].map(e => e.z < 9e7 ? e.z : 0)) + 1;
 
   /* Rohy vybraného zápisu: tažením se zvětší nebo zmenší, protější roh zůstane na místě */
   const gripBox = $('grips');
   gripBox.append(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => { const i = el('i'); i.dataset.x = x; i.dataset.y = y; return i; }));
   function grips() {
     const e = placing ? placing.e : selected && album?.entries.get(selected), n = e && nodes.get(e.id);
-    gripBox.hidden = !n; if (!n) return;
-    const q = within(e, n.w, n.h), k = view.k;
-    Object.assign(gripBox.style, { left: view.x + q.x * k + 'px', top: view.y + q.y * k + 'px', width: n.w * e.scale * k + 'px', height: n.h * e.scale * k + 'px' });
+    gripBox.hidden = !n || fixed(e); if (gripBox.hidden) return;
+    const q = shown(e), k = view.k;
+    Object.assign(gripBox.style, { left: view.x + q.x * k + 'px', top: view.y + q.y * k + 'px', width: n.w * q.scale * k + 'px', height: n.h * q.scale * k + 'px' });
     gripBox.classList.toggle('dashed', !!placing);
   }
   function stretch(g, p) {
     const e = placing ? placing.e : album.entries.get(g.id); if (!e) return;
     const { sx, sy, w, h, ax, ay } = g, b = P(), k = view.k;
     const dx = (p.x - view.x) / k - g.ox - ax, dy = (p.y - view.y) / k - g.oy - ay, W0 = w * g.es, H0 = h * g.es;
-    const wide = sx > 0 ? b.x + b.w - 28 - ax : ax - b.x - 28, high = sy > 0 ? b.y + b.h - 18 - ay : ay - b.y - 18;
-    const s = Math.max(.4, Math.min(3, wide / w, high / h, g.es * (dx * sx * W0 + dy * sy * H0) / (W0 * W0 + H0 * H0)));
+    const [mx, my] = edge(), wide = sx > 0 ? b.x + b.w - mx - ax : ax - b.x - mx, high = sy > 0 ? b.y + b.h - my - ay : ay - b.y - my;
+    const s = Math.max(Math.min(open == null ? .4 : .1, g.es), Math.min(3, wide / w, high / h, g.es * (dx * sx * W0 + dy * sy * H0) / (W0 * W0 + H0 * H0)));
     Object.assign(e, { scale: Math.round(s * 1000) / 1000, x: sx > 0 ? ax : ax - w * s, y: sy > 0 ? ay : ay - h * s });
     if (!placing) e.z = 9e7;
     place(e);
@@ -229,15 +319,16 @@
     if (touches.size > 2) return;
     const grip = ev.target.closest('#grips i');
     if (grip) {
-      const e = placing ? placing.e : album.entries.get(selected), n = nodes.get(e.id), q = within(e, n.w, n.h), sx = +grip.dataset.x, sy = +grip.dataset.y, W0 = n.w * e.scale, H0 = n.h * e.scale;
+      const e = placing ? placing.e : album.entries.get(selected), n = nodes.get(e.id), q = shown(e), sx = +grip.dataset.x, sy = +grip.dataset.y, W0 = n.w * q.scale, H0 = n.h * q.scale;
       const ax = q.x + (sx < 0 ? W0 : 0), ay = q.y + (sy < 0 ? H0 : 0);
-      grab = { p, e, id: e.id, moved: false, ex: q.x, ey: q.y, es: e.scale, sx, sy, w: n.w, h: n.h, ax, ay, ox: (p.x - view.x) / view.k - ax - sx * W0, oy: (p.y - view.y) / view.k - ay - sy * H0 };
+      grab = { p, e, id: e.id, moved: false, ex: q.x, ey: q.y, es: q.scale, sx, sy, w: n.w, h: n.h, ax, ay, ox: (p.x - view.x) / view.k - ax - sx * W0, oy: (p.y - view.y) / view.k - ay - sy * H0 };
       return;
     }
-    const id = ev.target.closest('.item')?.dataset.id;
-    const e = placing ? (id === placing.e.id ? placing.e : null) : id && album.entries.get(id);
-    const s = e && (placing ? e : shown(e));
-    grab = { p, e, id, moved: false, ex: s?.x, ey: s?.y, vx: view.x, vy: view.y };
+    const id = ev.target.closest('.item')?.dataset.id, link = ev.target.closest('#monthLinks button');
+    let e = placing ? (id === placing.e.id ? placing.e : null) : id && album.entries.get(id);
+    if (e && !placing && auto.has(id) && (fixed(e) || selected !== id)) e = null; // ve skupině se posouvá stránka, lístek až po vybrání
+    const s = e && shown(e);
+    grab = { p, e, id, open: link ? +link.dataset.m : null, moved: false, ex: s?.x, ey: s?.y, vx: view.x, vy: view.y };
     if (!e) board.classList.add('pan');
   });
   board.addEventListener('pointermove', ev => {
@@ -252,6 +343,7 @@
     if (!grab.moved && Math.hypot(dx, dy) < 5) return;
     if (!grab.moved) {
       grab.moved = true;
+      if (grab.e && auto.has(grab.e.id)) loosen(placing ? placing.join : groupOf(grab.e));
       if (grab.e && !placing) { dragId = grab.id; grab.z = grab.e.z; }
     }
     if (grab.sx) stretch(grab, p);
@@ -267,11 +359,13 @@
     if (placing || !grab.id) return;
     const e = album.entries.get(grab.id), g = grab; dragId = null;
     if (!e) return;
-    const patch = { x: Math.round(e.x), y: Math.round(e.y) }; e.x = g.ex; e.y = g.ey; e.z = g.z;
+    if (loose) { commit(e.id, { x: e.x, y: e.y, scale: e.scale, z: topZ() }); return; }
+    const patch = { x: e.x, y: e.y }; e.x = g.ex; e.y = g.ey; e.z = g.z;
     if (g.sx) { patch.scale = e.scale; e.scale = g.es; }
     patch.z = topZ();
     save(e.id, patch);
   }
+  let opened = 0;
   const up = ev => {
     if (!touches.delete(ev.pointerId)) return;
     board.classList.remove('pan');
@@ -281,15 +375,19 @@
     else if (ev.type === 'pointerup' && !grab.sx) {
       if (placing) {
         if (!grab.e) { // klepnutí na papír = sem
+          if (placing.join != null) loosen(placing.join);
           const { w, h } = D.layout(placing.e, album.members), p = at(ev);
           placing.e.x = (p.x - view.x) / view.k - w * placing.e.scale / 2; placing.e.y = (p.y - view.y) / view.k - h * placing.e.scale / 2; place(keep(placing.e));
         }
+      } else if (D.setup(album.settings).calendar && open == null && (grab.open != null || (grab.id ? fixed(album.entries.get(grab.id) || {}) : !selected))) {
+        const p = at(ev), m = grab.open ?? (grab.id ? monthOf(album.entries.get(grab.id)) : monthAt({ x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }));
+        grab = null; if (m != null) { opened = Date.now(); openMonth(m); } return;
       } else { selected = grab.id || null; render(); if (selected) nodes.get(selected)?.el.focus({ preventScroll: true }); }
     }
     grab = null;
   };
   board.addEventListener('pointerup', up); board.addEventListener('pointercancel', up);
-  board.addEventListener('dblclick', ev => { const id = ev.target.closest('.item')?.dataset.id; if (id && !placing) edit(id); });
+  board.addEventListener('dblclick', ev => { const id = ev.target.closest('.item')?.dataset.id; if (id && !placing && Date.now() - opened > 700) edit(id); });
   board.addEventListener('focusin', ev => {
     const id = ev.target.closest('.item')?.dataset.id;
     if (id && !placing && !grab && selected !== id) { selected = id; render(); }
@@ -297,24 +395,28 @@
   let nudge;
   document.addEventListener('keydown', ev => {
     if (!me || $('album').hidden || document.querySelector('dialog[open]')) return;
-    if (ev.key === 'Escape') { if (placing) back(); else { panel(null); selected = null; render(); } return; }
+    if (ev.key === 'Escape') { if (placing) back(); else if (open != null && !selected && !panelFor) closeMonth(); else { panel(null); selected = null; render(); } return; }
     const id = placing ? placing.e.id : document.activeElement?.closest?.('.item')?.dataset.id;
     if (!id) return;
+    const cur = placing ? placing.e : album.entries.get(id), geometry = /^(Arrow|\+$|-$)/.test(ev.key);
+    if (geometry && fixed(cur)) return;
+    if (geometry && auto.has(id)) loosen(placing ? placing.join : groupOf(cur));
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
     if (step) {
       ev.preventDefault();
-      const e = placing ? placing.e : album.entries.get(id), n = ev.shiftKey ? 60 : 12;
+      const e = placing ? placing.e : album.entries.get(id), n = (ev.shiftKey ? 60 : 12) * (open == null ? 1 : .2);
       e.x += step[0] * n; e.y += step[1] * n; place(keep(e));
-      if (!placing) { dragId = id; clearTimeout(nudge); nudge = setTimeout(() => { dragId = null; if (album?.entries.has(id)) save(id, { x: e.x, y: e.y }); }, 500); }
+      if (!placing) { dragId = id; clearTimeout(nudge); nudge = setTimeout(() => { dragId = null; if (album?.entries.has(id)) { const patch = { x: e.x, y: e.y }; if (loose) commit(id, patch); else save(id, patch); } }, 500); }
     } else if (!placing && ev.key === 'Enter' && ev.target.closest('.item')) { ev.preventDefault(); edit(id); }
-    else if (!placing && (ev.key === '+' || ev.key === '-')) { ev.preventDefault(); save(id, { scale: +clamp(album.entries.get(id).scale * (ev.key === '+' ? 1.1 : 1 / 1.1), .4, 3).toFixed(3) }); }
+    else if (!placing && (ev.key === '+' || ev.key === '-')) { ev.preventDefault(); const now = album.entries.get(id).scale, patch = { scale: +clamp(now * (ev.key === '+' ? 1.1 : 1 / 1.1), Math.min(now, open == null ? .4 : .1), 3).toFixed(3) }; if (loose) commit(id, patch); else save(id, patch); }
     else if (!placing && (ev.key === 'Delete' || ev.key === 'Backspace')) { ev.preventDefault(); remove(id); }
   });
 
   function place(e) {
     const n = nodes.get(e.id); if (!n) return;
-    const { x, y } = within(e, n.w, n.h);
-    n.el.style.transform = `translate(${x}px,${y}px) scale(${e.scale})`; n.el.style.zIndex = e.z;
+    const { x, y, scale } = auto.get(e.id) || { ...within(e, n.w, n.h), scale: e.scale };
+    n.el.style.transform = `translate(${x}px,${y}px) scale(${scale})`; n.el.style.zIndex = e.z;
+    n.el.hidden = open != null && !groups[open].some(g => g.id === e.id);
     if (e.id === (placing ? placing.e.id : selected)) grips();
   }
   function draw(e, extra) {
@@ -335,6 +437,7 @@
     if (!me || !album) return;
     // Pořadí bez smazaných zápisů, aby po smazání prvního zůstala čísla od jedničky
     crew = album.members.map(m => ({ ...m, top: (m.top || []).filter(id => album.entries.has(id)) })); crewKey = JSON.stringify(crew);
+    regroup();
     if (paperFor !== pageKey()) { paper(); if (fitted) fit(); else look(); }
     for (const [id, n] of nodes) if (!album.entries.has(id) && placing?.e.id !== id) { n.el.remove(); nodes.delete(id); }
     for (const e of album.entries.values()) draw(e, selected === e.id ? 'sel' : '');
@@ -346,10 +449,13 @@
     }));
     const none = !album.entries.size;
     if (none && !placing && $('empty').hidden !== false) cards($('emptyCards'), pick(3), q => compose(null, q));
-    $('empty').hidden = !none || !!placing;
+    $('empty').hidden = !none || !!placing || open != null;
     $('doneBtn').disabled = none || !!placing;
     $('doneBtn').textContent = album.finished ? 'See result' : 'Finish';
-    $('topBtn').disabled = album.entries.size < 2;
+    $('topBtn').disabled = $('tidyBtn').disabled = album.entries.size < 2; $('tidyBtn').setAttribute('aria-pressed', tidy());
+    for (const id of ['tidyBtn', 'calBtn', 'pageBtn', 'topBtn']) $(id).hidden = open != null;
+    for (const id of ['yearBtn', 'prevBtn', 'nextBtn']) { $(id).hidden = open == null; $(id).disabled = !!placing; }
+    if (open != null) for (const [id, m] of [['prevBtn', open - 1], ['nextBtn', open + 1]]) { const name = D.MONTHS[m]; $(id).disabled ||= !name; $(id).textContent = id === 'prevBtn' ? `‹ ${name?.slice(0, 3) || ''}` : `${name?.slice(0, 3) || ''} ›`; $(id).setAttribute('aria-label', name ? `Open ${name}` : 'No other month'); }
     if (panelFor?.mode === 'style' && panelFor.id !== selected) panel(selected && !placing ? 'style' : null);
     panelFor?.update();
     bar();
@@ -359,7 +465,8 @@
   let barKey = '';
   function bar() {
     const e = selected && album.entries.get(selected), liked = e?.hearts.includes(me.member);
-    const key = placing ? 'p' : e ? e.id + liked : '';
+    const messy = open != null && groups[open].length && !isNeat(open), apart = messy && groups[open].some(x => auto.has(x.id));
+    const key = placing ? 'p' : e ? e.id + liked : open != null ? 'm' + open + messy + apart : '';
     if (key === barKey && $('bar').childElementCount) return;
     barKey = key;
     const b = (textContent, onclick, className = '') => el('button', { textContent, onclick, className });
@@ -367,6 +474,9 @@
       ? [el('p', { textContent: 'Drag it, or tap where it should go.' }), b('Back', back), b('Place it here', confirmPlace, 'primary')]
       : e ? [b('Edit', () => edit(e.id)), b('Colours & size', () => panel(panelFor?.mode === 'style' ? null : 'style')),
         b('Delete', () => remove(e.id), 'danger')]
+      : open != null ? [b(`Add to ${D.MONTHS[open]}`, () => compose(null, `What went well in ${D.MONTHS[open]}?`), 'primary'), ...(messy ? [b(apart ? 'Group on the page' : 'Arrange neatly', () => {
+        const m = open; gather(m); toast(apart ? `${D.MONTHS[m]} is now one group on the page.` : `${D.MONTHS[m]} is arranged.`, 'Undo', () => setPage(setFree(m), true));
+      })] : [])]
       : [b('Add an achievement', () => compose(), 'primary')]);
   }
   const heart = id => {
@@ -448,8 +558,8 @@
       const e = () => album.entries.get(id);
       parts.push(picker([['paper', 'paper'], ['ink', 'text', 'automatic']], k => k === 'paper' ? D.paperOf(e()) : D.hex(e().ink), (k, v, done) => tryOut(id, recolor(e(), k, v), done)),
         slider('Text size', .7, 2, () => e().textSize || 1, (v, done) => tryOut(id, { textSize: v }, done)),
-        slider('Card size', .4, 3, () => e().scale, (v, done) => tryOut(id, { scale: v }, done)));
-      box.replaceChildren(head('colours & size'), parts[1].node, parts[2].node, parts[0].node);
+        ...(auto.has(id) ? [] : [slider('Card size', open == null ? .4 : .1, open == null ? 3 : 1, () => e().scale, (v, done) => tryOut(id, { scale: v }, done))]));
+      box.replaceChildren(head('colours & size'), ...parts.slice(1).map(p => p.node), parts[0].node);
     } else {
       const s = () => D.setup(album.settings), full = s().calendar;
       const spots = (full ? D.PLACES : ['above', 'off']).map(k => {
@@ -473,10 +583,23 @@
     }
   }
   $('pageBtn').onclick = () => { if (panelFor?.mode === 'page') panel(null); else { selected = null; panel('page'); render(); } };
+  function tidyUp() {
+    if (!me || placing) return; const on = !tidy(); selected = null; panel(null); setPage({ tidy: on }, true); home();
+    if (on) toast('Everything is arranged. Tap Tidy up again to go back.');
+  }
+  $('tidyBtn').onclick = tidyUp;
   $('calBtn').onclick = () => {
     const calendar = !D.setup(album.settings).calendar; selected = null;
-    setPage({ calendar }, true); fit(); if (calendar && panelFor?.mode !== 'page') panel('page');
+    // Prodloužená stránka kalendář nemá, zápisy z ní se proto rozdělí do měsíců
+    setPage({ calendar, ...(calendar && album.settings.tall ? { tidy: true } : {}) }, true); fit(); if (calendar && panelFor?.mode !== 'page') panel('page');
+    if (calendar) toast('Click a month to open it and add as many moments as you like.');
   };
+
+  $('monthLinks').append(...D.MONTHS.map((name, m) => {
+    const p = D.monthBox(m), b = el('button', { type: 'button', textContent: 'open', onclick: () => { if (open == null) openMonth(m); } });
+    b.dataset.m = m; b.setAttribute('aria-label', `Open ${name}`); Object.assign(b.style, { left: p.x + p.w - 110 + 'px', top: p.y + 18 + 'px' }); return b;
+  }));
+  $('yearBtn').onclick = closeMonth; $('prevBtn').onclick = () => openMonth(open - 1); $('nextBtn').onclick = () => openMonth(open + 1);
 
   /* ---------- tři nejdůležitější momenty ---------- */
   const member = () => album.members.find(m => m.id === me.member);
@@ -552,7 +675,7 @@
   $('looks').append(textSize.node, looks.node);
 
   function compose(entry, question) {
-    crop = null; month = null; selected = null;
+    crop = null; month = entry ? null : open; selected = null;
     const saved = !entry && mem.get('draft', 'sessionStorage');
     draft = entry ? { ...entry } : { id: crypto.randomUUID(), member: me.member, title: '', comment: '', date: null, photo: null, x: 0, y: 0, scale: album.entries.size < 12 ? 1.25 : album.entries.size < 26 ? 1 : .8, z: 0, hearts: [], notes: [], paper: null, ink: null, textSize: 1, ...saved };
     draft.isNew = !entry;
@@ -633,12 +756,44 @@
     if (isNew) { $('composer').close(); startPlacing(e); return; }
     const patch = { title: e.title, comment: e.comment, date: e.date, paper: e.paper || null, ink: e.ink || null, textSize: e.textSize || 1 };
     if (crop || e.photo !== album.entries.get(e.id)?.photo) patch.photo = e.photo;
-    if (await save(e.id, patch)) { $('composer').close(); selected = e.id; render(); }
+    const joined = auto.has(e.id), was = monthOf(album.entries.get(e.id));
+    if (await save(e.id, patch)) {
+      $('composer').close(); selected = e.id; render();
+      const m = monthOf(album.entries.get(e.id));
+      if (joined && m !== was && m != null) { // zápis se skupinou změnil měsíc
+        if (groups[m].length === 1 && !isNeat(m) && cal()) gather(m);
+        if (open != null) { selected = null; render(); toast(`Moved to ${D.MONTHS[m]}.`, `Open ${D.MONTHS[m]}`, () => { if (me) openMonth(m); }); }
+      }
+    }
     else $('compError').textContent = 'This was not saved. Check your connection and try again.';
   };
 
   /* ---------- umístění ---------- */
   function startPlacing(e) {
+    const dated = e.date ? +e.date.split('-')[1] - 1 : null, on = D.setup(album.settings).calendar;
+    if (open != null && dated != null && dated !== open) { open = dated; render(); }
+    const all = tidy() && !on, target = open ?? (all ? 'all' : on ? dated : null);
+    if (target != null) {
+      const others = groups[target], b = all ? null : D.monthBox(target); e.z = topZ();
+      let join = isNeat(target) || (open != null && (!others.length || others.some(o => auto.has(o.id))));
+      if (!join && !others.length) { // první zápis měsíce, pokud přes něj už neleží nic jiného
+        join = ![...album.entries.values()].some(o => { const q = shown(o), l = size(o); return q.x < b.x + b.w - 40 && q.x + l.w * q.scale > b.x + 40 && q.y < b.y + b.h - 40 && q.y + l.h * q.scale > b.y + 72; });
+      }
+      if (join) { placing = { e, join: target }; regroup(); Object.assign(e, auto.get(e.id)); }
+      else if (open != null) { // ručně poskládaný měsíc: volné místo ve velikosti ostatních, případně menší
+        const l = D.layout(e, album.members), rects = others.map(o => { const q = shown(o), z = size(o); return [q.x - 5, q.y - 5, q.x + z.w * q.scale + 5, q.y + z.h * q.scale + 5]; });
+        const usual = others.map(o => o.scale).sort((x, y) => x - y)[others.length >> 1]; Object.assign(e, { scale: usual, x: b.x + b.w / 2 - l.w * usual / 2, y: b.y + b.h / 2 - l.h * usual / 2 });
+        find: for (let s = usual; s > .06; s *= .9) for (let y = b.y + 66; y + l.h * s <= b.y + b.h - 8; y += 6) for (let x = b.x + 24; x + l.w * s <= b.x + b.w - 8; x += 6)
+          if (!rects.some(r => x < r[2] && x + l.w * s > r[0] && y < r[3] && y + l.h * s > r[1])) { Object.assign(e, { x, y, scale: +s.toFixed(3) }); break find; }
+        placing = { e };
+      }
+      if (placing) {
+        selected = null; barKey = 'x'; render();
+        const n = nodes.get(e.id).el.getBoundingClientRect(), r = board.getBoundingClientRect();
+        if (n.left < r.left || n.right > r.right || n.top < r.top + 40 || n.bottom > r.bottom - 70) center(e, 0);
+        return;
+      }
+    }
     const l0 = D.layout(e, album.members), w = l0.w * e.scale, h = l0.h * e.scale;
     const calendar = D.setup(album.settings).calendar, p0 = P(), box = e.date && calendar ? D.monthBox(+e.date.split('-')[1] - 1) : null;
     const mid = box ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: (board.clientWidth / 2 - view.x) / view.k, y: (board.clientHeight / 2 - view.y) / view.k };
@@ -655,22 +810,27 @@
       const p = { x: mid.x - w / 2 + Math.cos(a * Math.PI / 8) * r, y: mid.y - h / 2 + Math.sin(a * Math.PI / 8) * r };
       if (free(p)) { best = p; break search; }
     }
-    Object.assign(e, best); placing = { e: keep(e) }; selected = null; barKey = 'x';
+    const full = !free(best); Object.assign(e, best); placing = { e: keep(e), full }; selected = null; barKey = 'x';
     render();
     const v = { x: view.x + e.x * view.k, y: view.y + e.y * view.k };
     if (view.k < .45 || v.x < 0 || v.y < 40 || v.x + w * view.k > board.clientWidth || v.y + h * view.k > board.clientHeight - 60) center(e, .5);
   }
   function back() {
-    const e = placing.e; placing = null; render();
+    const e = placing.e; tighten(); placing = null; render();
     draft = { ...e, isNew: true }; fill();
     $('composer').showModal(); step(3);
   }
   async function confirmPlace() {
     const e = placing.e, btn = $('bar').querySelector('.primary'); btn.disabled = true;
     e.z = topZ();
-    const { hearts, notes: _n, member, ...data } = e;
-    try { await store.save(me.code, me.member, data); }
+    const join = placing.join, full = placing.full, moved = join != null && !isNeat(join) && groups[join].length > 1;
+    if (join != null) Object.assign(e, auto.get(e.id));
+    const { hearts, notes: _n, member, ...data } = e, set = join != null ? (isNeat(join) ? null : setNeat(join)) : loose ? loose.free : null;
+    try { await store.batch(me.code, me.member, [...(loose?.patches || []), data], set); }
     catch (x) { btn.disabled = false; toast(say(x, 'This was not saved. Check your connection and try again.')); return; }
+    if (set) album.settings = { ...album.settings, ...set }; loose = pageTrial = null;
+    if (moved) toast(`${D.MONTHS[join]} is now one group on the page.`, 'Undo', () => setPage(setFree(join), true));
+    else if (full) toast('The page is getting full.', 'Tidy up', tidyUp);
     album.entries.set(e.id, e); placing = null; crop = null; mem.set('draft', null, 'sessionStorage');
     render(); sync();
     const r = nodes.get(e.id).el.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2);
@@ -721,7 +881,7 @@
   // Výsledek se nejdřív poskládá stejně jako na ploše, takže je vidět hned a i tam, kde se obrázek nepovede.
   function liveResult({ entries, members, names }) {
     const p = P(), pad = 70, w = p.w + pad * 2, h = p.h + pad * 2, box = $('resultLive'), c = el('canvas', { width: p.w, height: p.h }), x = c.getContext('2d');
-    x.translate(-p.x, -p.y); D.drawPaper(x, album.settings, names);
+    x.translate(-p.x, -p.y); D.drawPaper(x, pageSet(), names);
     const sheet = el('div', {}, c); Object.assign(sheet.style, { width: w + 'px', height: h + 'px' }); Object.assign(c.style, { left: pad + 'px', top: pad + 'px' });
     for (const e of [...entries].sort((a, b) => a.z - b.z)) {
       const n = D.domItem(e, members); n.style.transform = `translate(${e.x - p.x + pad}px,${e.y - p.y + pad}px) scale(${e.scale})`; sheet.append(n);
@@ -739,7 +899,7 @@
   $('resultView').onclick = () => { $('resultView').classList.toggle('big'); fitLive(); };
 
   async function result() {
-    await topQueue; panel(null); render(); show('result'); $('result').scrollTop = 0; $('toast').replaceChildren();
+    await topQueue; panel(null); if (open != null) { open = null; selected = null; render(); fit(); } render(); show('result'); $('result').scrollTop = 0; $('toast').replaceChildren();
     const mine = [...album.entries.values()].filter(e => e.member === me.member).length;
     $('resultWho').hidden = !mine || mine === album.entries.size; only = 'all'; friends = false; $('resultView').classList.remove('big');
     drawResult(); party();
@@ -754,16 +914,21 @@
     const lists = pick.names.map(m => [m, (m.top || []).map(id => album.entries.get(id)).filter(e => e && pick.entries.some(x => x.id === e.id))]).filter(x => x[1].length);
     $('resultTop').replaceChildren(...lists.map(([m, top]) => el('section', {}, el('h2', { textContent: pick.names.length > 1 ? `what mattered most to ${m.name}` : 'what mattered most' }),
       el('ol', {}, ...top.map(e => el('li', { textContent: e.title }))))));
+    // Měsíc, kde jsou lístky na celé stránce malé, dostane v PDF ještě vlastní stránku
+    const full = groups.map((g, m) => [m, g.filter(e => pick.entries.some(x => x.id === e.id)).map(e => pick.entries.find(x => x.id === e.id))]).filter(([m, g]) => !(tidy() && !cal()) && isNeat(m) && g.length > 3);
+    $('resultMonths').textContent = full.length ? `In the PDF, ${full.length === 1 ? D.MONTHS[full[0][0]] + ' also gets a page of its own' : full.length + ' full months also get a page each'}.` : '';
     art = null; $('pdfBtn').disabled = $('pngBtn').disabled = true;
     liveResult(pick);
     try {
-      const made = await D.drawAlbum(pick.entries, pick.members, album.settings, pick.names), blob = await new Promise(r => made.toBlob(r, 'image/jpeg', .92));
+      const made = await D.drawAlbum(pick.entries, pick.members, pageSet(), pick.names), blob = await new Promise(r => made.toBlob(r, 'image/jpeg', .92));
       if (now !== turn) return;
       if (!blob) throw new Error('no image');
-      art = made; art.blob = blob; $('pdfBtn').disabled = $('pngBtn').disabled = false;
+      art = made; art.blob = blob; art.pages = [art]; $('pngBtn').disabled = false;
       const img = $('resultImg'); URL.revokeObjectURL(artUrl); artUrl = URL.createObjectURL(blob);
       img.onload = () => { if (now === turn) { img.hidden = false; $('resultLive').hidden = true; $('resultLive').replaceChildren(); } };
       img.src = artUrl;
+      for (const [m, list] of full) { const page = await D.drawMonth(m, list, pick.members, album.settings); if (now !== turn || !album) return; made.pages.push(page); }
+      $('pdfBtn').disabled = false;
     } catch { if (now === turn) $('resultError').textContent = 'You can see the album, but the file for download could not be created. Try again on a computer.'; }
   }
   $('resultWho').onclick = ev => { const b = ev.target.closest('button'); if (b && b.dataset.who !== only) { only = b.dataset.who; drawResult(); } };
@@ -779,7 +944,7 @@
       err.textContent = e?.code === 'declined' ? '' : e?.code === 'unavailable' ? 'This window cannot save files. Open the album in your web browser and try again.' : 'The file was not saved. Try again.';
     }
   };
-  $('pdfBtn').onclick = () => exportAs(() => D.pdf(art), 'pdf');
+  $('pdfBtn').onclick = () => exportAs(() => D.pdf(art.pages), 'pdf');
   $('pngBtn').onclick = () => exportAs(() => art.blob, 'jpg');
   $('backBtn').onclick = async () => {
     stopParty(); show('album'); look();
