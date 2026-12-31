@@ -189,6 +189,7 @@ dialog output{margin:16px 0}
   .hero{height:auto;min-height:100%;padding-bottom:36px}
   .hero h1{position:relative;top:0;padding-top:51vw;font-size:23.400vw}
   .hero h1 em{top:auto;bottom:-.82em;font-size:.72em}
+  .hero figure{height:auto;min-height:calc(var(--w)*1.600);padding-bottom:8px}
   .f1{--w:29vw;left:6vw;top:22px}.f2{--w:27vw;left:38vw;top:12px}.f3{--w:26vw;left:68vw;top:30px}.f4{display:none}
   .intro{position:relative;left:0;top:0;width:auto;padding:24vw 24px 0}
   header{padding:8px 12px;gap:0}header button{padding-inline:8px;font-size:15px}
