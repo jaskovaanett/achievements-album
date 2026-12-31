@@ -868,5 +868,4 @@
   pc.addEventListener('pointerdown', skip); addEventListener('keydown', skip);
 
   welcome();
-  for (const r of mem.get('recent') || []) store.sync(r.code, 1e15).catch(() => {}); // alba ze staré databáze si prohlížeč hned stáhne
 }

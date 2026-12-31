@@ -17,8 +17,6 @@ Open `index.html` in a browser.
 
 Only in the browser that made them (IndexedDB). Nobody else can see them, and nobody can recover them: they disappear when the browser data is deleted, and they do not move to another device. Safari can also remove them after a week without a visit. Download the album when it is finished.
 
-`js/config.js` is temporary. It lets a browser copy home an album made while the app still used a shared database.
-
 ## Pictures
 
 The green background and the four sample photos were generated for this project, so they can be published with it.

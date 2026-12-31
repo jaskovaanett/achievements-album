@@ -75,11 +75,8 @@
         return { code: a.code, member };
       },
       async sync(code, since) {
-        let a = await read(code);
-        if (!a) {
-          a = await bringHome(code); if (!a) throw err('ALBUM_NOT_FOUND');
-          await add(a).catch(async e => { if (!await read(code)) throw e; }); // jiné okno mohlo být rychlejší
-        }
+        const a = await read(code);
+        if (!a) throw err('ALBUM_NOT_FOUND');
         if (a.rev <= since) return null;
         return { rev: a.rev, finished: a.finished, settings: a.settings || {}, members: a.members,
           entries: a.entries.filter(e => e.rev > since).map(e => e.deleted ? { id: e.id, deleted: true } : structuredClone(e)) };
@@ -103,19 +100,6 @@
       settings: (code, member, patch) => change(code, a => { a.settings = { ...a.settings, ...patch }; }),
       top: (code, member, ids) => change(code, a => { a.members.find(m => m.id === member).top = ids; })
     };
-  }
-
-  /* Dočasné: alba založená, dokud appka používala společnou databázi, si prohlížeč stáhne k sobě.
-     Až bude databáze zrušená, smaž tuhle funkci i js/config.js. */
-  async function bringHome(code) {
-    const c = window.ALBUM_CONFIG || {};
-    if (!c.oldUrl) return null;
-    const r = await fetch(c.oldUrl + '/rest/v1/rpc/album_sync', {
-      method: 'POST', headers: { apikey: c.oldKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_code: code, p_since: 0 })
-    });
-    if (!r.ok) { const e = await r.json().catch(() => ({})); if (e.message === 'ALBUM_NOT_FOUND') return null; throw err('OFFLINE'); }
-    const a = await r.json();
-    return { code, rev: a.rev, finished: a.finished, settings: a.settings, members: a.members, entries: a.entries.filter(e => !e.deleted).map(e => ({ ...e, rev: a.rev })) };
   }
 
   window.store = localStore();
